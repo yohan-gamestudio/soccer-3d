@@ -1,0 +1,40 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1b14; font-family: system-ui, "Malgun Gothic", sans-serif; color: #fff; }
+#view { position: fixed; inset: 0; }
+.hidden { display: none !important; }
+
+#board { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  background: rgba(8, 14, 24, .82); padding: 7px 14px; border-radius: 8px; font-weight: 700; letter-spacing: .5px; font-size: 15px; white-space: nowrap; }
+#board .team { display: flex; align-items: center; gap: 7px; }
+#board .team i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+#board .home i { background: #c8202c; } #board .away i { background: #1d4fb8; }
+#score { font-size: 20px; background: #fff; color: #111; padding: 1px 10px; border-radius: 5px; min-width: 52px; text-align: center; }
+#clock { color: #ffe14a; min-width: 34px; text-align: right; }
+
+#power { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); width: 260px; height: 14px; background: rgba(0,0,0,.6);
+  border: 2px solid #fff; border-radius: 8px; overflow: hidden; display: none; }
+#power.on { display: block; }
+#powerFill { height: 100%; width: 0; background: linear-gradient(90deg, #5fe06a, #ffe14a 60%, #ff4a3a); }
+#power span { position: absolute; top: -22px; left: 0; font-size: 12px; text-shadow: 0 1px 2px #000; }
+
+#banner { position: fixed; top: 38%; left: 0; right: 0; text-align: center; font-size: 84px; font-weight: 900; letter-spacing: 4px;
+  text-shadow: 0 4px 0 #000, 0 0 30px rgba(255, 225, 74, .7); opacity: 0; transition: opacity .25s, transform .25s; transform: scale(.8); pointer-events: none; }
+#banner.on { opacity: 1; transform: scale(1); }
+#banner small { display: block; font-size: 22px; letter-spacing: 1px; font-weight: 700; }
+#toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); font-size: 15px; font-weight: 700; background: rgba(0,0,0,.6);
+  padding: 4px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; }
+#toast.on { opacity: 1; }
+#fps { position: fixed; bottom: 6px; right: 10px; font-size: 11px; color: #cfe; opacity: .6; }
+
+.overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5, 12, 9, .72); }
+.card { background: #13211b; border: 1px solid #2f4a3d; border-radius: 14px; padding: 26px 32px; min-width: 460px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.card h1 { margin: 0 0 6px; font-size: 34px; }
+.sub { color: #b9cdc2; margin: 4px 0; }
+.c-home { color: #ff6b74; } .c-away { color: #7aa7ff; }
+.final { font-size: 40px; font-weight: 900; margin: 8px 0; }
+.keys { margin: 16px auto; border-collapse: collapse; font-size: 14px; text-align: left; }
+.keys th { color: #9fb3a8; font-weight: 600; padding: 4px 12px; border-bottom: 1px solid #2f4a3d; }
+.keys td { padding: 5px 12px; border-bottom: 1px solid #1e3029; }
+.keys kbd { background: #2b3a33; border: 1px solid #4a5d53; border-bottom-width: 3px; border-radius: 5px; padding: 1px 7px; font-family: inherit; font-weight: 700; }
+button { background: #2b3a33; color: #fff; border: 1px solid #4a5d53; border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 14px; margin: 4px; }
+button.big { background: #e0b84a; color: #111; border-color: #e0b84a; font-size: 17px; font-weight: 800; padding: 11px 26px; }
+button:hover { filter: brightness(1.1); }

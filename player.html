@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>축구 선수 — 모델 테스트</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1b14; font-family: system-ui, sans-serif; }
+  #ui { position: fixed; top: 12px; left: 12px; display: flex; flex-direction: column; gap: 8px;
+        background: rgba(0,0,0,.55); color: #fff; padding: 12px 14px; border-radius: 10px; font-size: 14px; }
+  #ui .row { display: flex; gap: 6px; align-items: center; }
+  #ui button { background: #2b3a33; color: #fff; border: 1px solid #4a5d53; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  #ui button.on { background: #e0b84a; color: #111; border-color: #e0b84a; }
+  #ui input { width: 48px; background: #1b2620; color: #fff; border: 1px solid #4a5d53; border-radius: 6px; padding: 4px; }
+  #hint { position: fixed; bottom: 10px; left: 12px; color: #9fb3a8; font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+  <div class="row">동작
+    <button data-anim="idle" class="on">대기 (1)</button>
+    <button data-anim="run">달리기 (2)</button>
+    <button data-anim="kick">슛 (3)</button>
+  </div>
+  <div class="row">유니폼
+    <button data-kit="home" class="on">홈</button>
+    <button data-kit="away">원정</button>
+    <button data-kit="gk">골키퍼</button>
+  </div>
+  <div class="row">등번호 <input id="num" type="number" min="1" max="99" value="10"></div>
+</div>
+<div id="hint">마우스 드래그: 회전 · 휠: 확대</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- 장면 ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87b7d9);
+scene.fog = new THREE.Fog(0x87b7d9, 12, 30);
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(2.2, 1.6, 3.4);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.95, 0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 1.2; controls.maxDistance = 10;
+
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x3a5a2a, 0.9));
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.2);
+sun.position.set(4, 7, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 20 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+// 잔디 (줄무늬)
+function grassTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#3f8f3a' : '#4aa043'; g.fillRect(0, i * 64, 512, 64); }
+  for (let i = 0; i < 6000; i++) {
+    g.fillStyle = `rgba(${20 + Math.random() * 40},${90 + Math.random() * 60},${20 + Math.random() * 30},0.35)`;
+    g.fillRect(Math.random() * 512, Math.random() * 512, 1.5, 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+const line = new THREE.Mesh(new THREE.RingGeometry(2.9, 3.0, 96), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+line.rotation.x = -Math.PI / 2; line.position.y = 0.002;
+scene.add(line);
+
+// ---------- 재질 ----------
+const KITS = {
+  home: { shirt: 0xc8202c, trim: 0xffffff, shorts: 0xffffff, socks: 0xc8202c, num: '#ffffff', numEdge: '#111111', boots: 0x111111, sole: 0xf2c230 },
+  away: { shirt: 0xf4f4f4, trim: 0x1d3b8f, shorts: 0x1d3b8f, socks: 0xf4f4f4, num: '#1d3b8f', numEdge: '#ffffff', boots: 0x2f6fe0, sole: 0xffffff },
+  gk:   { shirt: 0x2ad06a, trim: 0x0a0a0a, shorts: 0x0a0a0a, socks: 0x2ad06a, num: '#0a0a0a', numEdge: '#ffffff', boots: 0xff5a1f, sole: 0x111111 },
+};
+const M = {
+  skin:   new THREE.MeshStandardMaterial({ color: 0xe8b48f, roughness: 0.65 }),
+  hair:   new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.8 }),
+  eye:    new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.3 }),
+  white:  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }),
+  shirt:  new THREE.MeshStandardMaterial({ roughness: 0.75 }),
+  trim:   new THREE.MeshStandardMaterial({ roughness: 0.7 }),
+  shorts: new THREE.MeshStandardMaterial({ roughness: 0.75 }),
+  socks:  new THREE.MeshStandardMaterial({ roughness: 0.85 }),
+  boots:  new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 }),
+  sole:   new THREE.MeshStandardMaterial({ roughness: 0.5 }),
+  glove:  new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.6 }),
+};
+const numTex = { back: null, front: null };
+const numMatBack = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 });
+const numMatFront = numMatBack.clone();
+
+function makeNumberTexture(n, kit, w, h, size) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.font = `900 ${size}px "Arial Black", Impact, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = size * 0.08; g.strokeStyle = kit.numEdge; g.fillStyle = kit.num;
+  g.strokeText(String(n), w / 2, h / 2 + size * 0.04);
+  g.fillText(String(n), w / 2, h / 2 + size * 0.04);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+let currentKit = 'home';
+function applyKit(name) {
+  currentKit = name;
+  const k = KITS[name];
+  M.shirt.color.set(k.shirt); M.trim.color.set(k.trim); M.shorts.color.set(k.shorts);
+  M.socks.color.set(k.socks); M.boots.color.set(k.boots); M.sole.color.set(k.sole);
+  gloves.forEach(g => g.visible = name === 'gk');
+  applyNumber();
+}
+function applyNumber() {
+  const n = Math.max(1, Math.min(99, parseInt(document.getElementById('num').value) || 10));
+  const k = KITS[currentKit];
+  numTex.back?.dispose(); numTex.front?.dispose();
+  numTex.back = makeNumberTexture(n, k, 512, 512, 330);
+  numTex.front = makeNumberTexture(n, k, 256, 256, 150);
+  numMatBack.map = numTex.back; numMatBack.needsUpdate = true;
+  numMatFront.map = numTex.front; numMatFront.needsUpdate = true;
+}
+
+// ---------- 선수 ----------
+const SHADOW = o => { o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return o; };
+function mesh(geo, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); return m; }
+function joint(parent, x, y, z) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
+// 관절에서 아래로 뻗는 팔다리 (위 반지름 r0, 아래 r1)
+function limb(r0, r1, len, mat, seg = 16) {
+  const g = new THREE.CylinderGeometry(r0, r1, len, seg, 4);
+  g.translate(0, -len / 2, 0);
+  return new THREE.Mesh(g, mat);
+}
+function cap(r, mat, y) { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat); m.position.y = y; return m; }
+
+const player = new THREE.Group();
+scene.add(player);
+
+// 골반
+const hips = joint(player, 0, 0.98, 0);
+const pelvisGeo = new THREE.LatheGeometry([
+  new THREE.Vector2(0.0, -0.12), new THREE.Vector2(0.15, -0.11), new THREE.Vector2(0.185, -0.04),
+  new THREE.Vector2(0.19, 0.06), new THREE.Vector2(0.18, 0.1), new THREE.Vector2(0.0, 0.1)], 32);
+const pelvis = mesh(pelvisGeo, M.shorts); pelvis.scale.z = 0.72; hips.add(pelvis);
+const waistband = mesh(new THREE.TorusGeometry(0.182, 0.012, 8, 40), M.trim, 0, 0.09, 0);
+waistband.rotation.x = Math.PI / 2; waistband.scale.y = 0.72; hips.add(waistband);
+
+// 상체
+const spine = joint(hips, 0, 0.08, 0);
+const chest = joint(spine, 0, 0, 0);
+const torsoProfile = [
+  [0.0, 0.0], [0.175, 0.0], [0.18, 0.08], [0.19, 0.2], [0.215, 0.33], [0.24, 0.44],
+  [0.245, 0.5], [0.225, 0.56], [0.17, 0.6], [0.075, 0.625], [0.0, 0.63]].map(([r, y]) => new THREE.Vector2(r, y));
+const torso = mesh(new THREE.LatheGeometry(torsoProfile, 40), M.shirt); torso.scale.z = 0.66; chest.add(torso);
+// 등번호 / 가슴번호 (몸통 곡면에 맞춘 원통 조각)
+const backNum = mesh(new THREE.CylinderGeometry(0.247, 0.205, 0.28, 24, 1, true, Math.PI - 0.62, 1.24), numMatBack, 0, 0.32, 0);
+backNum.scale.z = 0.66 * 1.03; backNum.scale.x = 1.01; chest.add(backNum);
+const frontNum = mesh(new THREE.CylinderGeometry(0.245, 0.235, 0.11, 16, 1, true, 0.15, 0.42), numMatFront, 0, 0.42, 0);
+frontNum.scale.z = 0.66 * 1.04; frontNum.scale.x = 1.02; chest.add(frontNum);
+// 옷깃
+const collar = mesh(new THREE.TorusGeometry(0.085, 0.018, 8, 32), M.trim, 0, 0.615, 0);
+collar.rotation.x = Math.PI / 2; collar.scale.y = 0.85; chest.add(collar);
+
+// 목·머리
+const neck = joint(chest, 0, 0.6, 0);
+neck.add(mesh(new THREE.CylinderGeometry(0.058, 0.066, 0.12, 16), M.skin, 0, 0.05, 0));
+const head = joint(neck, 0, 0.11, 0.01);
+const skull = mesh(new THREE.SphereGeometry(0.118, 32, 24), M.skin, 0, 0.1, 0);
+skull.scale.set(0.92, 1.08, 1.0); head.add(skull);
+const jaw = mesh(new THREE.SphereGeometry(0.085, 24, 16), M.skin, 0, 0.035, 0.03);
+jaw.scale.set(1, 0.85, 1); head.add(jaw);
+// 머리카락: 위쪽 반구 + 앞머리
+// 앞쪽 테두리가 이마 위로 올라가도록 뒤로 기울인다 (안 기울이면 눈을 덮음)
+const hairCap = mesh(new THREE.SphereGeometry(0.125, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), M.hair, 0, 0.115, -0.012);
+hairCap.scale.set(0.95, 1.1, 1.05); hairCap.rotation.x = -0.5; head.add(hairCap);
+const fringe = mesh(new THREE.SphereGeometry(0.06, 16, 10), M.hair, 0.025, 0.205, 0.07);
+fringe.scale.set(1.5, 0.5, 0.9); fringe.rotation.z = -0.3; head.add(fringe);
+for (const s of [-1, 1]) {
+  const ear = mesh(new THREE.SphereGeometry(0.026, 12, 8), M.skin, s * 0.108, 0.095, -0.005); ear.scale.set(0.6, 1, 1); head.add(ear);
+  const ew = mesh(new THREE.SphereGeometry(0.019, 12, 8), M.white, s * 0.04, 0.11, 0.104); ew.scale.set(1.1, 0.8, 0.5); head.add(ew);
+  head.add(mesh(new THREE.SphereGeometry(0.011, 10, 8), M.eye, s * 0.04, 0.11, 0.112));
+  const brow = mesh(new THREE.BoxGeometry(0.045, 0.009, 0.01), M.hair, s * 0.042, 0.142, 0.106); brow.rotation.z = s * -0.12; head.add(brow);
+}
+const nose = mesh(new THREE.ConeGeometry(0.016, 0.04, 8), M.skin, 0, 0.085, 0.122); nose.rotation.x = Math.PI / 2 + 0.3; head.add(nose);
+const mouth = mesh(new THREE.BoxGeometry(0.034, 0.007, 0.012), new THREE.MeshStandardMaterial({ color: 0x9a4a3c }), 0, 0.05, 0.11); head.add(mouth);
+
+// 팔
+const gloves = [];
+function makeArm(s) {
+  const sh = joint(chest, s * 0.235, 0.52, 0);
+  sh.add(cap(0.07, M.shirt, 0));
+  const sleeve = limb(0.072, 0.064, 0.15, M.shirt); sh.add(sleeve);
+  const sleeveTrim = mesh(new THREE.TorusGeometry(0.064, 0.008, 6, 24), M.trim, 0, -0.15, 0); sleeveTrim.rotation.x = Math.PI / 2; sh.add(sleeveTrim);
+  sh.add(limb(0.055, 0.047, 0.29, M.skin));
+  const el = joint(sh, 0, -0.29, 0);
+  el.add(cap(0.047, M.skin, 0));
+  el.add(limb(0.047, 0.036, 0.25, M.skin));
+  const hand = joint(el, 0, -0.27, 0);
+  const palm = mesh(new THREE.SphereGeometry(0.045, 16, 12), M.skin, 0, -0.01, 0); palm.scale.set(0.75, 1.15, 0.55); hand.add(palm);
+  const glove = mesh(new THREE.SphereGeometry(0.058, 16, 12), M.glove, 0, -0.015, 0); glove.scale.set(0.8, 1.25, 0.6); hand.add(glove); gloves.push(glove);
+  sh.rotation.z = s * 0.12;
+  return { sh, el };
+}
+const armL = makeArm(1), armR = makeArm(-1);
+
+// 다리
+function makeLeg(s) {
+  const hip = joint(hips, s * 0.095, -0.03, 0);
+  hip.add(limb(0.1, 0.092, 0.2, M.shorts));
+  const hem = mesh(new THREE.TorusGeometry(0.092, 0.008, 6, 24), M.trim, 0, -0.2, 0); hem.rotation.x = Math.PI / 2; hip.add(hem);
+  hip.add(limb(0.085, 0.062, 0.44, M.skin));
+  const knee = joint(hip, 0, -0.44, 0);
+  knee.add(cap(0.062, M.skin, 0));
+  knee.add(limb(0.062, 0.058, 0.08, M.skin));
+  const sock = limb(0.068, 0.044, 0.34, M.socks); sock.position.y = -0.07; knee.add(sock);
+  const sockTop = mesh(new THREE.TorusGeometry(0.067, 0.01, 6, 24), M.trim, 0, -0.08, 0); sockTop.rotation.x = Math.PI / 2; knee.add(sockTop);
+  const ankle = joint(knee, 0, -0.43, 0);
+  const boot = mesh(new THREE.SphereGeometry(0.06, 20, 14), M.boots, 0, -0.035, 0.055); boot.scale.set(0.85, 0.62, 1.95); ankle.add(boot);
+  const heel = mesh(new THREE.SphereGeometry(0.05, 16, 10), M.boots, 0, -0.025, -0.01); ankle.add(heel);
+  const sole = mesh(new THREE.BoxGeometry(0.08, 0.012, 0.22), M.sole, 0, -0.068, 0.05); ankle.add(sole);
+  const swoosh = mesh(new THREE.BoxGeometry(0.004, 0.012, 0.09), M.sole, s * 0.051, -0.03, 0.06); swoosh.rotation.x = -0.35; ankle.add(swoosh);
+  return { hip, knee, ankle };
+}
+const legL = makeLeg(1), legR = makeLeg(-1);
+SHADOW(player);
+head.traverse(m => { if (m.isMesh) m.receiveShadow = false; }); // 얼굴에 지는 자기 그림자 띠 방지
+player.traverse(m => { if (m.isMesh && (m.material === numMatBack || m.material === numMatFront)) m.castShadow = false; });
+
+// ---------- 공 ----------
+function makeBall() {
+  const g = new THREE.Group();
+  const r = 0.11;
+  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(r, 3), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })));
+  // 정십이면체 꼭짓점 방향(=깎은 정이십면체의 오각형 12개)에 검은 패치
+  const dirs = new THREE.IcosahedronGeometry(1, 0).attributes.position;
+  const seen = [];
+  const patchMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -1 });
+  for (let i = 0; i < dirs.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(dirs, i).normalize();
+    if (seen.some(u => u.distanceTo(v) < 1e-3)) continue;
+    seen.push(v);
+    const p = new THREE.Mesh(new THREE.CircleGeometry(r * 0.36, 5), patchMat);
+    p.position.copy(v).multiplyScalar(r * 1.002); p.lookAt(v.clone().multiplyScalar(2));
+    g.add(p);
+  }
+  return SHADOW(g);
+}
+const ball = makeBall();
+const BALL_HOME = new THREE.Vector3(-0.1, 0.11, 0.38);
+ball.position.copy(BALL_HOME);
+scene.add(ball);
+const ballVel = new THREE.Vector3();
+let ballFlying = false, ballTimer = 0;
+
+// ---------- 애니메이션 ----------
+let anim = 'idle', t = 0, kickT = 0, kicked = false;
+const lerp = THREE.MathUtils.lerp;
+function ease(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+// 키프레임 [시간, 값] 사이를 부드럽게 보간
+function key(frames, x) {
+  if (x <= frames[0][0]) return frames[0][1];
+  for (let i = 1; i < frames.length; i++) {
+    if (x <= frames[i][0]) {
+      const [t0, v0] = frames[i - 1], [t1, v1] = frames[i];
+      return lerp(v0, v1, ease((x - t0) / (t1 - t0)));
+    }
+  }
+  return frames[frames.length - 1][1];
+}
+
+function pose(dt) {
+  t += dt;
+  // 기본값
+  let hipY = 0.98, lean = 0, twist = 0;
+  let lHip = 0, rHip = 0, lKnee = 0, rKnee = 0, lAnk = 0, rAnk = 0;
+  let lSh = 0, rSh = 0, lEl = -0.15, rEl = -0.15, lShZ = 0.12, rShZ = -0.12, headX = 0, hipSide = 0;
+
+  if (anim === 'idle') {
+    const b = Math.sin(t * 2.2);
+    hipY = 0.975 + b * 0.004;
+    lHip = -0.04; rHip = 0.05; lKnee = 0.08; rKnee = 0.06;
+    lSh = 0.05 + b * 0.02; rSh = -0.03 - b * 0.02; lEl = -0.25; rEl = -0.2;
+    lean = 0.03 + b * 0.01; headX = -0.03 + Math.sin(t * 0.7) * 0.03;
+    twist = Math.sin(t * 0.5) * 0.04;
+  } else if (anim === 'run') {
+    const p = t * 9.5, s = Math.sin(p), c = Math.cos(p);
+    hipY = 0.95 + Math.abs(Math.cos(p)) * 0.045;
+    lean = 0.2;
+    lHip = -0.85 * s; rHip = 0.85 * s;
+    lKnee = Math.max(0, 1.5 * Math.sin(p + 1.3)) + 0.15;
+    rKnee = Math.max(0, -1.5 * Math.sin(p + 1.3)) + 0.15;
+    lAnk = 0.3 * c; rAnk = -0.3 * c;
+    lSh = 0.85 * s; rSh = -0.85 * s; lEl = -1.4; rEl = -1.4;
+    lShZ = 0.18; rShZ = -0.18;
+    twist = 0.18 * s; hipSide = 0.04 * c;
+    headX = -0.15;
+  } else if (anim === 'kick') {
+    kickT += dt / 1.25;
+    const k = kickT;
+    // 오른발 슛: 디딤발(왼발) 내딛고 → 오른다리 뒤로 → 휘둘러 차기 → 팔로스루
+    rHip  = key([[0, 0], [0.25, 0.25], [0.42, 0.75], [0.52, -1.2], [0.66, -1.35], [1, 0]], k);
+    rKnee = key([[0, 0.05], [0.25, 0.5], [0.42, 1.65], [0.52, 0.15], [0.66, 0.25], [1, 0.05]], k);
+    rAnk  = key([[0, 0], [0.42, 0.6], [0.52, 0.5], [1, 0]], k);
+    lHip  = key([[0, 0], [0.25, -0.35], [0.42, -0.15], [0.66, 0.1], [1, 0]], k);
+    lKnee = key([[0, 0.05], [0.25, 0.35], [0.45, 0.4], [0.66, 0.2], [1, 0.05]], k);
+    lean  = key([[0, 0.03], [0.42, -0.12], [0.55, 0.25], [0.7, 0.18], [1, 0.03]], k);
+    twist = key([[0, 0], [0.42, 0.35], [0.55, -0.3], [1, 0]], k);
+    hipY  = key([[0, 0.975], [0.25, 0.94], [0.45, 0.93], [0.6, 0.96], [1, 0.975]], k);
+    lShZ  = key([[0, 0.12], [0.42, 0.9], [0.6, 0.7], [1, 0.12]], k);
+    rShZ  = key([[0, -0.12], [0.42, -0.5], [0.55, -0.3], [1, -0.12]], k);
+    lSh   = key([[0, 0], [0.42, 0.5], [0.6, -0.6], [1, 0]], k);
+    rSh   = key([[0, 0], [0.42, -0.7], [0.6, 0.6], [1, 0]], k);
+    lEl = rEl = key([[0, -0.15], [0.45, -0.6], [1, -0.15]], k);
+    headX = key([[0, 0], [0.45, 0.25], [0.6, 0.15], [1, 0]], k);
+    if (!kicked && k >= 0.5) {
+      kicked = true; ballFlying = true; ballTimer = 0;
+      ballVel.set(-0.6, 3.6, 12);
+    }
+    if (k >= 1) { setAnim('idle'); }
+  }
+
+  hips.position.y = hipY; hips.position.x = hipSide; hips.rotation.y = twist * 0.4;
+  spine.rotation.x = lean; chest.rotation.y = -twist; neck.rotation.x = headX - lean * 0.6;
+  legL.hip.rotation.x = lHip; legR.hip.rotation.x = rHip;
+  legL.knee.rotation.x = lKnee; legR.knee.rotation.x = rKnee;
+  legL.ankle.rotation.x = lAnk; legR.ankle.rotation.x = rAnk;
+  legL.hip.rotation.z = 0.03; legR.hip.rotation.z = -0.03;
+  armL.sh.rotation.x = lSh; armR.sh.rotation.x = rSh;
+  armL.sh.rotation.z = lShZ; armR.sh.rotation.z = rShZ;
+  armL.el.rotation.x = lEl; armR.el.rotation.x = rEl;
+
+  // 달릴 땐 발이 땅을 뚫지 않게 살짝 보정
+  player.updateMatrixWorld(true);
+  const footMin = Math.min(...[legL.ankle, legR.ankle].map(a => a.getWorldPosition(new THREE.Vector3()).y));
+  if (footMin < 0.075) hips.position.y += 0.075 - footMin;
+}
+
+function updateBall(dt) {
+  if (ballFlying) {
+    ballTimer += dt;
+    ballVel.y -= 9.8 * dt;
+    ball.position.addScaledVector(ballVel, dt);
+    ball.rotation.x += ballVel.z * dt / 0.11;
+    if (ball.position.y < 0.11) { ball.position.y = 0.11; ballVel.y *= -0.55; ballVel.x *= 0.8; ballVel.z *= 0.8; }
+    if (ballTimer > 2.2) { ballFlying = false; ball.position.copy(BALL_HOME); ball.rotation.set(0, 0, 0); }
+  } else if (anim === 'run') {
+    ball.rotation.x += dt * 8;
+  }
+}
+
+function setAnim(name) {
+  anim = name;
+  if (name === 'kick') { kickT = 0; kicked = false; ballFlying = false; ball.position.copy(BALL_HOME); }
+  document.querySelectorAll('[data-anim]').forEach(b => b.classList.toggle('on', b.dataset.anim === name));
+}
+
+// ---------- UI ----------
+document.querySelectorAll('[data-anim]').forEach(b => b.onclick = () => setAnim(b.dataset.anim));
+document.querySelectorAll('[data-kit]').forEach(b => b.onclick = () => {
+  applyKit(b.dataset.kit);
+  document.querySelectorAll('[data-kit]').forEach(x => x.classList.toggle('on', x === b));
+});
+document.getElementById('num').oninput = applyNumber;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === '1') setAnim('idle');
+  if (e.key === '2') setAnim('run');
+  if (e.key === '3') setAnim('kick');
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+applyKit('home');
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  pose(dt); updateBall(dt);
+  controls.update();
+  renderer.render(scene, camera);
+});
+window.__dbg = { setAnim, applyKit, camera, controls, player };
+</script>
+</body>
+</html>

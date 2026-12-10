@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>3D 축구 — Red Comets vs Blue Harbors</title>
+<link rel="stylesheet" href="./src/game.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<div id="hud" class="hidden">
+  <div id="board">
+    <span class="team home"><i></i>RED COMETS</span>
+    <span id="score">0 - 0</span>
+    <span class="team away">BLUE HARBORS<i></i></span>
+    <span id="clock">0'</span>
+  </div>
+  <div id="power"><div id="powerFill"></div><span>슛 파워</span></div>
+  <div id="banner"></div>
+  <div id="toast"></div>
+  <div id="fps"></div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1>3D 축구</h1>
+    <p class="sub"><b class="c-home">Red Comets</b> vs <b class="c-away">Blue Harbors</b> · 5대5 · 4분 경기</p>
+    <p class="sub">당신은 빨간 팀입니다. 오른쪽 골대를 공격하세요.</p>
+    <table class="keys" id="keysStart"></table>
+    <button id="startBtn" class="big">경기 시작 (Enter)</button>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="card">
+    <h1>일시정지</h1>
+    <table class="keys" id="keysPause"></table>
+    <button id="resumeBtn" class="big">계속 (Esc)</button>
+    <button id="quitBtn">처음부터</button>
+  </div>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="card">
+    <h1>경기 종료</h1>
+    <p id="final" class="final"></p>
+    <p id="verdict" class="sub"></p>
+    <button id="againBtn" class="big">다시 하기 (Enter)</button>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
