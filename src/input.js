@@ -62,16 +62,18 @@ export function createInput(target = window, { onPause } = {}) {
   let charging = false;
 
   // 한 시뮬레이션 틱마다 한 번 부른다. 공격/수비 맥락에 따라 키를 액션으로 바꾼다.
-  function consume(state, slotName = 'home') {
+  // flip: 카메라를 반대편 사이드라인에 둔 경우(온라인 away). 화면 기준 방향키를 경기장 좌표로 뒤집는다.
+  function consume(state, slotName = 'home', { flip = false } = {}) {
     const slot = state.slots[slotName];
     const me = state.players[slot.active];
     const b = state.ball;
     const owner = b.owner >= 0 ? state.players[b.owner] : null;
     const attacking = owner ? owner.team === slot.team : Math.hypot(b.x - me.x, b.y - me.y) < 1.6;
 
+    const f = flip ? -1 : 1;
     const cmd = {
-      moveX: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0),
-      moveY: (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0),
+      moveX: f * ((held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)),
+      moveY: f * ((held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0)),
       sprint: held.has('sprint'),
     };
     if (!attacking) {

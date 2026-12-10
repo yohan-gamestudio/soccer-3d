@@ -155,6 +155,7 @@ export function createRenderer(container, state) {
   const lerpAngle = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
   const tmpQ = new THREE.Quaternion(), axis = new THREE.Vector3();
   let lastBall = { x: 0, y: 0 };
+  let flip = 1; // -1 이면 반대편 사이드라인에서 찍는다 (온라인 away: 자기 팀이 화면 오른쪽으로 공격)
 
   function render(cur, prev, alpha, dt, controlled) {
     const t = alpha;
@@ -209,9 +210,9 @@ export function createRenderer(container, state) {
     camLook.lerp(new THREE.Vector3(lookX, 0, lookZ), k);
     // 화면이 좁을수록(세로형) 멀리서 찍는다
     const far = THREE.MathUtils.clamp(1.5 / camera.aspect, 1, 1.9);
-    camPos.lerp(new THREE.Vector3(lookX * 0.95, 17 * far, lookZ + 24 * far), k);
+    camPos.lerp(new THREE.Vector3(lookX * 0.95, 17 * far, lookZ + flip * 24 * far), k);
     camera.position.copy(camPos); camera.lookAt(camLook);
-    sun.position.set(camLook.x + 10, 30, camLook.z + 12); sun.target.position.copy(camLook);
+    sun.position.set(camLook.x + 10, 30, camLook.z + flip * 12); sun.target.position.copy(camLook);
 
     renderer.render(scene, camera);
   }
@@ -221,5 +222,11 @@ export function createRenderer(container, state) {
     renderer.setSize(container.clientWidth, container.clientHeight);
   }
   addEventListener('resize', resize);
-  return { render, renderer, scene, camera };
+  function setFlip(v) {
+    const nf = v ? -1 : 1;
+    if (nf === flip) return;
+    flip = nf;
+    camPos.set(camPos.x, camPos.y, camLook.z + flip * 24); // 반대쪽으로 바로 옮긴다 (가로질러 날아가지 않게)
+  }
+  return { render, renderer, scene, camera, setFlip };
 }

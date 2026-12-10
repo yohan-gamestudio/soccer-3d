@@ -25,15 +25,39 @@
   <div id="banner"></div>
   <div id="toast"></div>
   <div id="fps"></div>
+  <div id="net"></div>
 </div>
 
 <div id="menu" class="overlay">
   <div class="card">
     <h1>3D 축구</h1>
     <p class="sub"><b class="c-home">Red Comets</b> vs <b class="c-away">Blue Harbors</b> · 5대5 · 4분 경기</p>
-    <p class="sub">당신은 빨간 팀입니다. 오른쪽 골대를 공격하세요.</p>
+    <p class="sub">항상 화면 오른쪽 골대를 공격합니다.</p>
     <table class="keys" id="keysStart"></table>
-    <button id="startBtn" class="big">경기 시작 (Enter)</button>
+    <button id="startBtn" class="big">싱글플레이 (Enter)</button>
+    <div class="online">
+      <button id="createBtn">온라인 방 만들기</button>
+      <span class="join"><input id="codeIn" maxlength="5" placeholder="방 코드" autocomplete="off"><button id="joinBtn">참가</button></span>
+    </div>
+    <p id="menuMsg" class="msg"></p>
+  </div>
+</div>
+
+<div id="lobby" class="overlay hidden">
+  <div class="card">
+    <h1>온라인 대전</h1>
+    <p class="sub">방 코드</p>
+    <p id="roomCode" class="code"></p>
+    <p class="sub">친구에게 이 링크를 보내세요</p>
+    <p class="link"><input id="roomLink" readonly><button id="copyBtn">복사</button></p>
+    <table class="seats">
+      <tr><td><b class="c-home">Red Comets</b></td><td id="seatHome"></td></tr>
+      <tr><td><b class="c-away">Blue Harbors</b></td><td id="seatAway"></td></tr>
+    </table>
+    <p id="youAre" class="sub"></p>
+    <button id="readyBtn" class="big">준비 (Enter)</button>
+    <button id="leaveBtn">나가기</button>
+    <p id="lobbyMsg" class="msg"></p>
   </div>
 </div>
 
@@ -42,6 +66,7 @@
     <h1>일시정지</h1>
     <table class="keys" id="keysPause"></table>
     <button id="resumeBtn" class="big">계속 (Esc)</button>
+    <p id="pauseNote" class="sub hidden">온라인 경기는 멈추지 않습니다.</p>
     <button id="quitBtn">처음부터</button>
   </div>
 </div>
@@ -52,6 +77,8 @@
     <p id="final" class="final"></p>
     <p id="verdict" class="sub"></p>
     <button id="againBtn" class="big">다시 하기 (Enter)</button>
+    <button id="menuBtn">메인으로</button>
+    <p id="endMsg" class="msg"></p>
   </div>
 </div>
 
