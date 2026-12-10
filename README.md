@@ -4,6 +4,7 @@
 
 - 플레이: https://soccer3d.game.cola.io.kr
 - 로컬: `npm install` → `npm start` → http://localhost:3000 (포트는 `PORT` 환경변수)
+- 느린 네트워크 흉내: `NET_DELAY_MS=150 npm start` (서버가 받고 보낼 때 각각 150ms → 왕복 300ms). 온라인 모드는 내 선수만 클라 예측(`src/online.js`)으로 바로 움직이고 서버 스냅샷으로 재조정한다
 - 테스트: `npm test` (시뮬레이션 단위 테스트 + 서버 통합 테스트)
 
 ## 온라인 1대1
