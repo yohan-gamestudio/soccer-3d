@@ -166,7 +166,12 @@ function updateSlots(state, inputs, dt) {
   }
 }
 
-function movePlayer(state, p, cmd, dt) {
+function movePlayer(state, p, cmd, dt) { stepPlayerMove(p, cmd, dt, state); }
+
+// 선수 한 명의 이동 물리 (가속·최고속·스프린트·방향 전환·태클 돌진·경계).
+// env 는 { phase, ball, players } 만 읽는다 → 서버 sim 과 클라 예측(online.js)이 같은 코드를 쓴다.
+export function stepPlayerMove(p, cmd, dt, env) {
+  const state = env;
   p.kickT = Math.max(0, p.kickT - dt);
   p.noPickT = Math.max(0, p.noPickT - dt);
   const frozen = (state.phase === 'restart' && state.ball.owner === p.id);
@@ -222,6 +227,28 @@ function separate(state) {
       }
     }
   }
+}
+
+// 클라 예측용 한 틱: 서버 step 의 "그 선수 몫"만 흉내 낸다 (이동 → 슬라이딩 시작·킥 동작 표시).
+// 공·다른 선수·판정은 건드리지 않는다. 결과는 서버 스냅샷으로 다시 맞춘다.
+export function predictStep(p, cmd, dt, env) {
+  const ph = env.phase;
+  if (ph === 'kickoff' || ph === 'fulltime') return p;
+  const c = ph === 'goal' ? IDLE : cmd;
+  stepPlayerMove(p, c, dt, env);
+  if (ph !== 'play' || p.stunT > 0 || p.tackleT > 0 || p.kickT > 0) return p;
+  const b = env.ball;
+  const owns = b.owner === p.id;
+  const loose = b.owner < 0 && hyp(b.x - p.x, b.y - p.y) < 1.1 && b.z < 1.2;
+  if ((owns || loose) && (c.shoot > 0 || c.pass || c.lob || c.through)) {
+    p.kickT = KICK_ANIM; p.kickKind = c.shoot > 0 ? 'shot' : c.lob ? 'lob' : c.through ? 'through' : 'pass';
+  } else if (!owns && p.role !== 'GK' && c.slide) {
+    p.tackleT = 0.5;
+    const mx = c.moveX || 0, my = c.moveY || 0;
+    if (hyp(mx, my) > 0.2) p.dir = Math.atan2(my, mx);
+    else if (b.owner >= 0 || hyp(b.x - p.x, b.y - p.y) < 6) p.dir = Math.atan2(b.y - p.y, b.x - p.x);
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------- actions

@@ -17,7 +17,12 @@ export const LIMITS = {
   msgPerSec: 120,            // 연결당 초당 메시지
   emptyRoomMs: 60_000,       // 사람이 하나도 없는 방은 이만큼 뒤 정리
   heldStaleMs: 500,          // 입력이 이만큼 끊기면 키를 놓은 것으로 본다 (탭 전환·끊김 때 계속 달리지 않게)
+  maxQueue: 30,              // 사이드별 입력 큐 상한 (0.5초분)
+  catchUp: 6,                // 큐가 이보다 길면 한 틱에 여러 개를 꺼내 따라잡는다 (지연 누적 방지)
 };
+
+// 로컬에서 느린 네트워크를 흉내 낸다: 서버가 받는 쪽·보내는 쪽 각각 이만큼 늦춘다 (왕복 = 2배)
+const NET_DELAY_MS = Number(process.env.NET_DELAY_MS) || 0;
 
 // ---------------------------------------------------------------- 정적 파일
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
@@ -45,6 +50,7 @@ function newRoom(code) {
     seats: { home: null, away: null },     // ws
     ready: { home: false, away: false },
     held: { home: null, away: null }, heldAt: { home: 0, away: 0 }, pulse: { home: {}, away: {} },
+    queue: { home: [], away: [] }, ack: { home: 0, away: 0 },
     pending: [], evSeq: 0, emptySince: Date.now(),
   };
 }
@@ -54,7 +60,11 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
   const server = http.createServer(serveStatic);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: LIMITS.maxPayload });
 
-  const send = (ws, msg) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+  const sendNow = (ws, s) => { if (ws && ws.readyState === 1) ws.send(s); };
+  const send = (ws, msg) => {
+    const s = JSON.stringify(msg);
+    if (NET_DELAY_MS > 0) setTimeout(() => sendNow(ws, s), NET_DELAY_MS); else sendNow(ws, s);
+  };
   const roomInfo = r => ({ t: 'room', room: r.code, phase: r.phase, seats: { home: !!r.seats.home, away: !!r.seats.away }, ready: { ...r.ready } });
   const broadcast = (r, msg) => { for (const s of SIDES) send(r.seats[s], msg); };
 
@@ -63,9 +73,10 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
     r.phase = 'playing';
     r.ready = { home: false, away: false };
     r.held = { home: null, away: null }; r.pulse = { home: {}, away: {} };
+    r.queue = { home: [], away: [] };
     r.pending = [];
     broadcast(r, roomInfo(r));
-    broadcast(r, encodeSnapshot(r.state, []));
+    broadcast(r, encodeSnapshot(r.state, [], ackOf(r)));
   }
 
   function leave(ws) {
@@ -73,7 +84,7 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
     if (!r) return;
     const side = ws.side;
     if (r.seats[side] !== ws) return;
-    r.seats[side] = null; r.ready[side] = false; r.held[side] = null; r.pulse[side] = {};
+    r.seats[side] = null; r.ready[side] = false; r.held[side] = null; r.pulse[side] = {}; r.queue[side] = []; r.ack[side] = 0;
     ws.room = null;
     const other = r.seats[side === 'home' ? 'away' : 'home'];
     if (other) send(other, { t: 'notice', text: r.phase === 'playing' ? '상대가 나갔습니다. 상대 팀은 AI가 맡습니다.' : '상대가 나갔습니다.' });
@@ -82,7 +93,7 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
   }
 
   function seat(ws, r, side) {
-    r.seats[side] = ws; r.ready[side] = false;
+    r.seats[side] = ws; r.ready[side] = false; r.queue[side] = []; r.ack[side] = 0;
     ws.room = r.code; ws.side = side;
     send(ws, { t: 'joined', room: r.code, side });
     broadcast(r, roomInfo(r));
@@ -132,19 +143,45 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
     }
     if (m.t === 'input') {
       if (r.phase !== 'playing') return;
-      const { held, pulse } = sanitizeCmd(m.cmd);
-      r.held[ws.side] = held; r.heldAt[ws.side] = Date.now();
-      const p = r.pulse[ws.side];
-      for (const [k, v] of Object.entries(pulse)) p[k] = k === 'shoot' ? Math.max(p.shoot || 0, v) : true;
+      const seq = Number.isInteger(m.seq) && m.seq > 0 ? m.seq : 0;
+      const cmds = Array.isArray(m.cmds) ? m.cmds.slice(-LIMITS.maxQueue) : [m.cmd];
+      const q = r.queue[ws.side];
+      cmds.forEach((c, i) => q.push({ seq: seq ? seq - (cmds.length - 1 - i) : 0, ...sanitizeCmd(c) }));
+      if (q.length > LIMITS.maxQueue) mergeDrop(q, q.length - LIMITS.maxQueue);
+      r.heldAt[ws.side] = Date.now();
     }
   }
 
   wss.on('connection', ws => {
     ws.rateAt = Date.now(); ws.rateN = 0; ws.room = null; ws.side = null;
-    ws.on('message', (data, isBinary) => { if (!isBinary) onMessage(ws, data.toString()); });
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      const txt = data.toString();
+      if (NET_DELAY_MS > 0) setTimeout(() => onMessage(ws, txt), NET_DELAY_MS); else onMessage(ws, txt);
+    });
     ws.on('close', () => leave(ws));
     ws.on('error', () => {});
   });
+
+  // ---------------------------------------------------------------- 입력 큐
+  // 큐 앞쪽 n 개를 버리되 펄스(패스·슛 등)는 다음 입력에 합쳐 잃지 않는다
+  function mergeDrop(q, n) {
+    const dropped = q.splice(0, n);
+    const next = q[0];
+    for (const d of dropped) for (const [k, v] of Object.entries(d.pulse)) next.pulse[k] = k === 'shoot' ? Math.max(next.pulse.shoot || 0, v) : true;
+  }
+  // 시뮬 1틱에 입력 1개. 밀려 있으면 따라잡고, 비어 있으면 마지막 지속 키를 그대로 쓴다.
+  function takeInput(r, side) {
+    const q = r.queue[side];
+    if (!q.length) return;
+    if (q.length > LIMITS.catchUp) mergeDrop(q, q.length - LIMITS.catchUp);
+    const c = q.shift();
+    r.held[side] = c.held;
+    const p = r.pulse[side];
+    for (const [k, v] of Object.entries(c.pulse)) p[k] = k === 'shoot' ? Math.max(p.shoot || 0, v) : true;
+    if (c.seq) r.ack[side] = c.seq;
+  }
+  const ackOf = r => [r.ack.home, r.ack.away];
 
   // ---------------------------------------------------------------- 시뮬 루프
   function tickRoom(r) {
@@ -153,6 +190,7 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
     const inputs = aiInputs(s);
     const now = Date.now();
     for (const side of SIDES) {
+      takeInput(r, side);
       if (r.held[side] && now - r.heldAt[side] > LIMITS.heldStaleMs) r.held[side] = null;
       // 사람이 앉아 있으면 그 팀 조작 선수 입력, 비어 있으면 넣지 않음 → AI 가 맡음
       if (r.seats[side]) { inputs[side] = { ...(r.held[side] || {}), ...r.pulse[side] }; r.pulse[side] = {}; }
@@ -160,7 +198,7 @@ export function createServer({ port = Number(process.env.PORT) || 3000, log = co
     step(s, inputs, DT);
     for (const e of s.events) r.pending.push({ ...e, seq: ++r.evSeq });
     if (s.tick % SNAP_EVERY === 0 || s.phase === 'fulltime') {
-      broadcast(r, encodeSnapshot(s, r.pending));
+      broadcast(r, encodeSnapshot(s, r.pending, ackOf(r)));
       r.pending = [];
     }
     if (s.phase === 'fulltime') { r.phase = 'ended'; broadcast(r, roomInfo(r)); }

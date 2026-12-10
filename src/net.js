@@ -5,12 +5,14 @@
 //   {t:'create'}                         방 만들기 → home 자리
 //   {t:'join', room}                     방 참가 → 빈 자리(보통 away)
 //   {t:'ready'}                          준비 (둘 다 준비하면 킥오프, 경기 끝난 뒤엔 재경기)
-//   {t:'input', seq, cmd}                액션 이름 기반 Cmd (input.js 가 만든 것). 지속 키는 마지막 값 유지, 펄스 키는 다음 틱 1번
+//   {t:'input', seq, cmd}                액션 이름 기반 Cmd (input.js 가 만든 것). 클라가 60Hz 로 틱마다 1개씩 보내고,
+//                                        서버는 사이드별 큐에 쌓아 시뮬 1틱에 1개씩 꺼내 쓴다 (큐가 비면 마지막 지속 키 유지).
+//   {t:'input', seq, cmds:[...]}         여러 틱 묶음. seq 는 마지막 cmd 의 번호
 //   {t:'ping', c}                        RTT 측정
 //  서버 → 클라
 //   {t:'joined', room, side}             side = 'home' | 'away'
 //   {t:'room', room, phase, seats:{home,away}, ready:{home,away}}   방 상태 (lobby | playing | ended)
-//   {t:'snap', ...encodeSnapshot}        30Hz
+//   {t:'snap', ...encodeSnapshot}        30Hz. ack = [home, away] 각 사이드의 마지막으로 반영한 입력 seq (클라 예측 재조정용)
 //   {t:'notice', text}                   알림 (상대 나감 등)
 //   {t:'error', code, text}
 //   {t:'pong', c}
@@ -26,7 +28,7 @@ const r2 = v => Math.round(v * 100) / 100;
 // 선수 한 명 = [x, y, dir, vx, vy, kickT, tackleT, stunT]
 const PF = ['x', 'y', 'dir', 'vx', 'vy', 'kickT', 'tackleT', 'stunT'];
 
-export function encodeSnapshot(state, events = []) {
+export function encodeSnapshot(state, events = [], ack = [0, 0]) {
   const p = [];
   for (const q of state.players) p.push(r3(q.x), r3(q.y), r3(q.dir), r2(q.vx), r2(q.vy), r3(q.kickT), r3(q.tackleT), r3(q.stunT));
   const b = state.ball;
@@ -35,6 +37,7 @@ export function encodeSnapshot(state, events = []) {
     b: [r3(b.x), r3(b.y), r3(b.z), b.owner, b.passTarget],
     p,
     sl: [state.slots.home.active, state.slots.away.active],
+    ack: ack.slice(),
     ev: events,
   };
 }
@@ -52,6 +55,7 @@ export function decodeSnapshot(msg, roster) {
     players,
     ball: { x, y, z, owner, passTarget },
     slots: { home: { team: 0, active: msg.sl[0] }, away: { team: 1, active: msg.sl[1] } },
+    ack: msg.ack || [0, 0],
     events: msg.ev || [],
   };
 }
@@ -102,3 +106,15 @@ export function makeRoomCode(rnd = Math.random, len = 4) {
   return s;
 }
 export const isRoomCode = s => typeof s === 'string' && /^[A-Z2-9]{4,5}$/.test(s);
+
+// ---------------------------------------------------------------- 클라 예측
+// 서버 스냅샷의 내 선수(base)에서 시작해, 서버가 아직 반영하지 않은 입력(seq > ack)을 다시 적용한 위치.
+// history = [{ seq, cmd }] (보낸 순서). env = 스냅샷 state ({phase, ball, players}).
+// predictStep 은 sim.js 것을 넘겨받는다 (net.js 가 sim 에 묶이지 않게).
+const PRED_FIELDS = ['id', 'team', 'role', 'x', 'y', 'dir', 'vx', 'vy', 'kickT', 'tackleT', 'stunT'];
+export function reconcile(base, history, ack, env, predictStep, dt = 1 / 60) {
+  const p = { noPickT: 0, kickKind: '' };
+  for (const k of PRED_FIELDS) p[k] = base[k];
+  for (const h of history) if (h.seq > ack) predictStep(p, h.cmd, dt, env);
+  return p;
+}
